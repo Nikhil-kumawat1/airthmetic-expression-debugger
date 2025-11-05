@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Arithmetic Expression Visual Debugger</title>
+  <style>
+    body{font-family:Inter,Segoe UI,Arial;margin:18px;background:#f7fafc;color:#111}
+    .container{max-width:1000px;margin:0 auto}
+    input[type=text]{width:100%;padding:10px;font-size:16px}
+    button{padding:8px 12px;margin-right:8px}
+    .panel{background:white;padding:12px;border-radius:8px;box-shadow:0 6px 18px rgba(2,6,23,0.06);margin-top:12px}
+    .row{display:flex;gap:12px}
+    .col{flex:1}
+    pre{background:#0f172a;color:#e6eef8;padding:12px;border-radius:6px;overflow:auto}
+    .token{display:inline-block;padding:3px 6px;border-radius:4px;margin:3px}
+    .num{background:#e6fffa}
+    .op{background:#fef3c7}
+    .par{background:#ede9fe}
+    .ident{background:#fee2e2}
+    ul{padding-left:18px}
+    .steps{font-family:monospace}
+    .highlight{outline:2px solid #06b6d4;border-radius:6px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Arithmetic Expression Visual Debugger</h1>
+    <p>Enter an arithmetic expression, then <strong>Parse</strong> to see tokens, RPN, AST and stepwise evaluation.</p>
+
+    <div class="panel">
+      <input id="expr" type="text" value="(4 + 6) * 2 - 8 / 4" />
+      <div style="margin-top:8px">
+        <button id="parseBtn">Parse</button>
+        <button id="stepBtn">Step</button>
+        <button id="runBtn">Run</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col panel">
+        <h3>Tokens</h3>
+        <div id="tokens"></div>
+        <h4>RPN (Postfix)</h4>
+        <pre id="rpn"></pre>
+      </div>
+
+      <div class="col panel">
+        <h3>AST (Parse Tree)</h3>
+        <div id="ast"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Evaluation Steps</h3>
+      <div class="row">
+        <div class="col">
+          <h4>Stack / Execution</h4>
+          <pre id="stack" class="steps"></pre>
+        </div>
+        <div class="col">
+          <h4>Log</h4>
+          <pre id="log" class="steps"></pre>
+        </div>
+      </div>
+    </div>
+
+    <p style="margin-top:8px;opacity:0.8">Supports integers, decimals, variables (single names), + - * / % and parentheses. You can expand it easily.</p>
+  </div>
+
+  <script>
+    // Tokenizer
+    function tokenize(s){
+      const tokens = [];
+      let i = 0;
+      const isDigit = c => /[0-9]/.test(c);
+      const isAlpha = c => /[a-zA-Z_]/.test(c);
+      while(i < s.length){
+        const c = s[i];
+        if(c === ' ' || c === '\t' || c === '\n'){ i++; continue }
+        if(isDigit(c) || (c === '.' && isDigit(s[i+1]))){
+          let j = i+1; while(j < s.length && /[0-9.]/.test(s[j])) j++;
+          tokens.push({type:'number', value: s.slice(i,j)}); i = j; continue;
+        }
+        if(isAlpha(c)){
+          let j=i+1; while(j<s.length && /[a-zA-Z0-9_]/.test(s[j])) j++;
+          tokens.push({type:'ident', value: s.slice(i,j)}); i=j; continue;
+        }
+        if('+-*/%()'.includes(c)){
+          if(c==='('||c===')') tokens.push({type:'paren', value:c});
+          else tokens.push({type:'op', value:c});
+          i++; continue;
+        }
+        // unknown char
+        tokens.push({type:'unknown', value:c}); i++;
+      }
+      return tokens;
+    }
+
+    // Shunting-yard -> RPN
+    const prec = { '+':1, '-':1, '*':2, '/':2, '%':2 };
+    function toRPN(tokens){
+      const out = [];
+      const ops = [];
+      for(const t of tokens){
+        if(t.type === 'number' || t.type === 'ident') out.push(t);
+        else if(t.type === 'op'){
+          while(ops.length){
+            const top = ops[ops.length-1];
+            if(top.type === 'op' && ((prec[top.value] > prec[t.value]) || (prec[top.value] === prec[t.value]))){
+              out.push(ops.pop());
+            } else break;
+          }
+          ops.push(t);
+        } else if(t.type === 'paren'){
+          if(t.value === '(') ops.push(t);
+          else{ // ')'
+            while(ops.length && ops[ops.length-1].value !== '(') out.push(ops.pop());
+            if(ops.length && ops[ops.length-1].value === '(') ops.pop();
+            else throw new Error('Mismatched parentheses');
+          }
+        }
+      }
+      while(ops.length){
+        const op = ops.pop();
+        if(op.type === 'paren') throw new Error('Mismatched parentheses');
+        out.push(op);
+      }
+      return out;
+    }
+
+    // Build AST from RPN
+    function rpnToAst(rpn){
+      const stack = [];
+      for(const t of rpn){
+        if(t.type === 'number' || t.type === 'ident') stack.push(t);
+        else if(t.type === 'op'){
+          const right = stack.pop();
+          const left = stack.pop();
+          stack.push({type:'op', value:t.value, left, right});
+        }
+      }
+      return stack.pop();
+    }
+
+    // Render AST as nested UL
+    function renderAst(node){
+      if(!node) return document.createTextNode('');
+      if(node.type === 'number' || node.type === 'ident'){
+        const span = document.createElement('span'); span.textContent = node.value; return span;
+      }
+      const li = document.createElement('div');
+      const header = document.createElement('div'); header.textContent = node.value; header.style.fontWeight='700'; li.appendChild(header);
+      const children = document.createElement('div'); children.style.marginLeft='12px';
+      children.appendChild(renderAst(node.left));
+      children.appendChild(document.createElement('br'));
+      children.appendChild(renderAst(node.right));
+      li.appendChild(children);
+      return li;
+    }
+
+    // Evaluate RPN stepwise
+    function evalStepwise(rpn, env = {}){
+      const ops = [];
+      const log = [];
+      const steps = [];
+      for(const t of rpn){
+        if(t.type === 'number'){
+          ops.push(Number(t.value));
+          log.push(`push ${t.value}`);
+          steps.push({op:'push', value:Number(t.value), stack:ops.slice()});
+        } else if(t.type === 'ident'){
+          const v = env[t.value] ?? 0;
+          ops.push(v);
+          log.push(`push ${t.value}=${v}`);
+          steps.push({op:'push', value:v, stack:ops.slice()});
+        } else if(t.type === 'op'){
+          const b = ops.pop(); const a = ops.pop();
+          let res;
+          if(t.value === '+') res = a + b;
+          else if(t.value === '-') res = a - b;
+          else if(t.value === '*') res = a * b;
+          else if(t.value === '/') res = a / b;
+          else if(t.value === '%') res = a % b;
+          else throw new Error('Unsupported op '+t.value);
+          ops.push(res);
+          log.push(`apply ${a} ${t.value} ${b} => ${res}`);
+          steps.push({op:'apply', opSym:t.value, a,b,res, stack:ops.slice()});
+        }
+      }
+      return {steps, result: ops[0], log};
+    }
+
+    // UI glue
+    let current = {tokens:[], rpn:[], ast:null, steps:[], stepIndex:0};
+    const exprEl = document.getElementById('expr');
+    const tokensEl = document.getElementById('tokens');
+    const rpnEl = document.getElementById('rpn');
+    const astEl = document.getElementById('ast');
+    const stackEl = document.getElementById('stack');
+    const logEl = document.getElementById('log');
+
+    function showTokens(ts){
+      tokensEl.innerHTML = '';
+      ts.forEach(t => {
+        const span = document.createElement('span');
+        span.className = 'token ' + (t.type==='number'? 'num' : t.type==='op'? 'op' : t.type==='paren'? 'par' : 'ident');
+        span.textContent = t.value;
+        tokensEl.appendChild(span);
+      });
+    }
+
+    function showRpn(r){ rpnEl.textContent = r.map(x=>x.value).join(' '); }
+    function showAst(a){ astEl.innerHTML=''; if(!a) return; astEl.appendChild(renderAst(a)); }
+
+    function parse(){
+      try{
+        const s = exprEl.value;
+        const ts = tokenize(s);
+        const r = toRPN(ts);
+        const ast = rpnToAst(r);
+        const evalRes = evalStepwise(r);
+        current = {tokens:ts, rpn:r, ast:ast, steps:evalRes.steps, stepIndex:0, result:evalRes.result};
+        showTokens(ts); showRpn(r); showAst(ast);
+        stackEl.textContent = '';
+        logEl.textContent = 'Parsed. Ready to step.\nResult (when run): ' + current.result;
+      } catch(e){
+        tokensEl.innerHTML = '<span style="color:#b91c1c">Error: '+e.message+'</span>';
+        rpnEl.textContent = '';
+        astEl.innerHTML = '';
+        stackEl.textContent = '';
+        logEl.textContent = '';
+      }
+    }
+
+    function reset(){ current={tokens:[],rpn:[],ast:null,steps:[],stepIndex:0}; tokensEl.innerHTML=''; rpnEl.textContent=''; astEl.innerHTML=''; stackEl.textContent=''; logEl.textContent=''; }
+
+    function step(){
+      if(!current.steps || current.stepIndex >= current.steps.length) return;
+      const st = current.steps[current.stepIndex];
+      stackEl.textContent = JSON.stringify(st.stack);
+      if(st.op === 'push') logEl.textContent += `\n[step ${current.stepIndex}] push ${st.value}`;
+      else if(st.op === 'apply') logEl.textContent += `\n[step ${current.stepIndex}] ${st.a} ${st.opSym} ${st.b} => ${st.res}`;
+      current.stepIndex++;
+    }
+
+    function run(){
+      if(!current.steps) return;
+      for(let i=current.stepIndex;i<current.steps.length;i++){
+        const st = current.steps[i];
+        stackEl.textContent = JSON.stringify(st.stack);
+        if(st.op === 'push') logEl.textContent += `\n[step ${i}] push ${st.value}`;
+        else logEl.textContent += `\n[step ${i}] ${st.a} ${st.opSym} ${st.b} => ${st.res}`;
+      }
+      current.stepIndex = current.steps.length;
+      logEl.textContent += `\nResult: ${current.result}`;
+    }
+
+    document.getElementById('parseBtn').addEventListener('click', ()=>{ reset(); parse(); });
+    document.getElementById('stepBtn').addEventListener('click', ()=>{ step(); });
+    document.getElementById('runBtn').addEventListener('click', ()=>{ run(); });
+    document.getElementById('resetBtn').addEventListener('click', ()=>{ reset(); });
+
+    // initial parse
+    parse();
+  </script>
+</body>
+</html>

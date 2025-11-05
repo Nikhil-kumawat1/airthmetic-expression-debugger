@@ -1,0 +1,130 @@
+Created by PLY version 3.11 (http://www.dabeaz.com/ply)
+
+Unused terminals:
+
+    DIVIDE
+    MINUS
+    PLUS
+    TIMES
+
+Grammar
+
+Rule 0     S' -> statement
+Rule 1     statement -> ID ASSIGN expression SEMICOLON
+Rule 2     expression -> NUMBER
+Rule 3     expression -> ID
+Rule 4     expression -> LPAREN expression RPAREN
+
+Terminals, with rules where they appear
+
+ASSIGN               : 1
+DIVIDE               : 
+ID                   : 1 3
+LPAREN               : 4
+MINUS                : 
+NUMBER               : 2
+PLUS                 : 
+RPAREN               : 4
+SEMICOLON            : 1
+TIMES                : 
+error                : 
+
+Nonterminals, with rules where they appear
+
+expression           : 1 4
+statement            : 0
+
+Parsing method: LALR
+
+state 0
+
+    (0) S' -> . statement
+    (1) statement -> . ID ASSIGN expression SEMICOLON
+
+    ID              shift and go to state 2
+
+    statement                      shift and go to state 1
+
+state 1
+
+    (0) S' -> statement .
+
+
+
+state 2
+
+    (1) statement -> ID . ASSIGN expression SEMICOLON
+
+    ASSIGN          shift and go to state 3
+
+
+state 3
+
+    (1) statement -> ID ASSIGN . expression SEMICOLON
+    (2) expression -> . NUMBER
+    (3) expression -> . ID
+    (4) expression -> . LPAREN expression RPAREN
+
+    NUMBER          shift and go to state 6
+    ID              shift and go to state 4
+    LPAREN          shift and go to state 7
+
+    expression                     shift and go to state 5
+
+state 4
+
+    (3) expression -> ID .
+
+    SEMICOLON       reduce using rule 3 (expression -> ID .)
+    RPAREN          reduce using rule 3 (expression -> ID .)
+
+
+state 5
+
+    (1) statement -> ID ASSIGN expression . SEMICOLON
+
+    SEMICOLON       shift and go to state 8
+
+
+state 6
+
+    (2) expression -> NUMBER .
+
+    SEMICOLON       reduce using rule 2 (expression -> NUMBER .)
+    RPAREN          reduce using rule 2 (expression -> NUMBER .)
+
+
+state 7
+
+    (4) expression -> LPAREN . expression RPAREN
+    (2) expression -> . NUMBER
+    (3) expression -> . ID
+    (4) expression -> . LPAREN expression RPAREN
+
+    NUMBER          shift and go to state 6
+    ID              shift and go to state 4
+    LPAREN          shift and go to state 7
+
+    expression                     shift and go to state 9
+
+state 8
+
+    (1) statement -> ID ASSIGN expression SEMICOLON .
+
+    $end            reduce using rule 1 (statement -> ID ASSIGN expression SEMICOLON .)
+
+
+state 9
+
+    (4) expression -> LPAREN expression . RPAREN
+
+    RPAREN          shift and go to state 10
+
+
+state 10
+
+    (4) expression -> LPAREN expression RPAREN .
+
+    SEMICOLON       reduce using rule 4 (expression -> LPAREN expression RPAREN .)
+    RPAREN          reduce using rule 4 (expression -> LPAREN expression RPAREN .)
+
